@@ -57,6 +57,7 @@ h1{font-size:20px;margin:4px 0 2px}
   <div class="card"><h2>行业板块</h2><div id="sec"></div></div>
   <div class="card"><h2>个股涨跌榜</h2><div id="mov"></div></div>
   <div class="card" id="fundcard" style="display:none"><h2>我的基金（场外净值）</h2><div id="fund"></div></div>
+  <div class="card" id="scrcard" style="display:none"><h2>基金筛选（4433）</h2><div id="scr"></div></div>
   <div class="card"><h2>收盘小结</h2><div id="out"></div></div>
   <div class="note">小结由规则根据数据自动生成，仅作信息参考，不构成投资建议。红涨绿跌。</div>
 </div>
@@ -101,6 +102,27 @@ render(base);
 if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(function(){});
 fetch("close_data.json?t="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()})
  .then(load).catch(function(){el("status").textContent="暂无数据：请先在 GitHub Actions 里运行一次"});
+
+function renderScreen(j){
+  var b=el("scr");b.textContent="";
+  b.appendChild(add("div","sub","规则：近1/2/3年前1/4，近3/6月前1/3（数据源无近5年）· 数据日期 "+j.date+" · 全市场可评估 "+j.evaluated+" 只，通过 "+j.passed_total+" 只"));
+  var P=["近3月","近6月","近1年","近2年","近3年"];
+  (j.mine||[]).forEach(function(m){
+    var w=add("div","row");w.style.display="block";
+    var t=add("div","",m.name);
+    var st=m.pass===true?"通过":m.pass===false?"未通过":"无法评估";
+    var s=add("span",m.pass===true?"up":m.pass===false?"down":"sub","  "+st);s.style.fontSize="13px";t.appendChild(s);w.appendChild(t);
+    if(m.note&&!m.pct){w.appendChild(add("div","sub",m.note))}
+    else{var x=P.map(function(p){var v=m.pct[p];return p+" "+(v==null?"—":"前"+v+"%"+(m.ok[p]?" ✓":" ✗"))}).join("  ");w.appendChild(add("div","sub",x));
+      if(m.note)w.appendChild(add("div","sub",m.note))}
+    b.appendChild(w)});
+  if((j.passed||[]).length){
+    var h2=add("div","sub","全市场通过筛选（按平均名次，前"+Math.min(15,j.passed.length)+"只）");h2.style.marginTop="12px";b.appendChild(h2);
+    j.passed.slice(0,15).forEach(function(r){var w=add("div","row"),l=add("span","",r.name);l.appendChild(add("div","sub",r.code+" · "+r.type));
+      w.appendChild(l);w.appendChild(add("span",cls(r.ret["近1年"]||0),"近1年 "+pct(r.ret["近1年"]||0)));b.appendChild(w)})}
+  el("scrcard").style.display="";
+}
+fetch("fund_screen.json?t="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(renderScreen).catch(function(){});
 </script>
 </body>
 </html>
