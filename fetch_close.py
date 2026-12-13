@@ -53,6 +53,7 @@ def read_codes():
 def fetch_funds():
     """场外基金：取最新一个已公布的单位净值和日增长率。[代码, 名称, 净值, 日涨幅%, 净值日期]"""
     codes = read_codes()
+    print("基金代码（来自 funds.txt）:", codes or "无，请确认 funds.txt 在仓库根目录且里面有代码")
     if not codes:
         return []
     names = {}
@@ -75,6 +76,7 @@ def fetch_funds():
             rows.append(r)
         else:
             print(f"[警告] 基金 {c} 没取到数据")
+    print(f"基金取数结果：{len(rows)}/{len(codes)} 只成功")
     return rows
 
 def fund_line(o):
