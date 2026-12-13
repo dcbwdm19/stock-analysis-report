@@ -56,6 +56,7 @@ h1{font-size:20px;margin:4px 0 2px}
     <div class="kv" id="kv"></div></div>
   <div class="card"><h2>行业板块</h2><div id="sec"></div></div>
   <div class="card"><h2>个股涨跌榜</h2><div id="mov"></div></div>
+  <div class="card" id="fundcard" style="display:none"><h2>我的基金（场外净值）</h2><div id="fund"></div></div>
   <div class="card"><h2>收盘小结</h2><div id="out"></div></div>
   <div class="note">小结由规则根据数据自动生成，仅作信息参考，不构成投资建议。红涨绿跌。</div>
 </div>
@@ -86,6 +87,9 @@ kv(k,"涨停",typeof d.limitUp==="number"?d.limitUp+" 家":d.limitUp,"up");kv(k,
 if(d.north&&d.north!=="暂无")kv(k,"北向资金净流入",d.north,d.north.charAt(0)==="-"?"down":"up");
 function list(id,rows){var b=el(id);rows.forEach(function(r){var w=add("div","row");w.appendChild(add("span","",r[0]));w.appendChild(add("span",cls(r[1]),pct(r[1])));b.appendChild(w)})}
 list("sec",d.sec);list("mov",d.mov);
+ var fb=el("fund");fb.textContent="";
+ (d.funds||[]).forEach(function(r){var w=add("div","row"),l=add("span","",r[1]);l.appendChild(add("div","sub",r[0]+" · 净值 "+r[2]+" · "+r[4]));w.appendChild(l);w.appendChild(add("span",r[3]==null?"":cls(r[3]),r[3]==null?"暂无":pct(r[3])));fb.appendChild(w)});
+ el("fundcard").style.display=(d.funds&&d.funds.length)?"":"none";
 }
 render(d);
 

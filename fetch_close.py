@@ -43,6 +43,123 @@ def pick(*names):
             return f
     raise AttributeError(f"当前 AkShare 没有这些函数: {names}")
 
+def read_codes():
+    try:
+        lines = open("funds.txt", encoding="utf-8").read().splitlines()
+    except FileNotFoundError:
+        return []
+    return [l.split("#")[0].strip() for l in lines if l.split("#")[0].strip()]
+
+def fetch_funds():
+    """场外基金：取最新一个已公布的单位净值和日增长率。[代码, 名称, 净值, 日涨幅%, 净值日期]"""
+    codes = read_codes()
+    if not codes:
+        return []
+    names = {}
+    df = attempt("基金名称表", lambda: pick("fund_name_em")(), tries=2)
+    if df is not None:
+        try:
+            names = dict(zip(df[col(df, "基金代码")], df[col(df, "基金简称")]))
+        except Exception as e:
+            print("[警告] 基金名称解析失败:", e)
+    rows = []
+    for c in codes:
+        def one(c=c):
+            df = pick("fund_open_fund_info_em")(symbol=c, indicator="单位净值走势", period="1月").tail(1)
+            g = df[col(df, "日增长率")].iloc[-1]
+            g = None if g is None or g != g else round(float(g), 2)
+            return [c, names.get(c, c), round(float(df[col(df, "单位净值")].iloc[-1]), 4), g,
+                    str(df[col(df, "净值日期")].iloc[-1])[:10]]
+        r = attempt(f"基金{c}", one, tries=2)
+        if r:
+            rows.append(r)
+        else:
+            print(f"[警告] 基金 {c} 没取到数据")
+    return rows
+
+def fund_line(o):
+    parts = []
+    for code, name, nav, pct, d in o["funds"]:
+        p = f"{name}{pct:+.2f}%" if pct is not None else f"{name}（涨幅暂无）"
+        if d and o.get("date") and d < o["date"]:
+            p += f"（净值日期{d[5:]}，当天净值未公布）"
+        parts.append(p)
+    return "【基金】" + "；".join(parts) + "。"
+
+def build_summary(o):
+    L = []
+    if o.get("idx"):
+        best = max(o["idx"], key=lambda r: r[2]); worst = min(o["idx"], key=lambda r: r[2])
+        main = "、".join(f"{n}{c:+.2f}%" for n, _, c in o["idx"][:3])
+        L.append(f"【指数】{main}。{best[0]}最强（{best[2]:+.2f}%），{worst[0]}最弱（{worst[2]:+.2f}%）。")
+    if o.get("turn"):
+        L.append(f"【量能】两市成交额{o['turn']}" + (f"，{o['turnChg']}" if o.get("turnChg") else "") + "。")
+    if o.get("up") is not None:
+        up, dn = o["up"], o.get("down", 0)
+        tone = "涨多跌少" if up > dn else "跌多涨少" if dn > up else "涨跌均衡"
+        t = f"【情绪】上涨{up}家、下跌{dn}家，{tone}"
+        if "limitUp" in o:
+            t += f"；涨停{o['limitUp']}家、跌停{o.get('limitDown', '暂无')}家"
+        if o.get("north"):
+            t += f"；北向资金净买额{o['north']}"
+        L.append(t + "。")
+    if o.get("sec"):
+        f = lambda rows: "、".join(f"{n}{c:+.2f}%" for n, c in rows)
+        L.append(f"【板块】领涨：{f(o['sec'][:3])}；领跌：{f(o['sec'][3:])}。")
+    if o.get("funds"):
+        L.append(fund_line(o))
+    return "\n".join(L)
+
+def notify_wechat(o, title=None, text=None):
+    key = os.environ.get("SERVERCHAN_KEY")
+    if not key:
+        return
+    url = os.environ.get("PAGES_URL", "")
+    body = (text or o["summary"]) + (f"\n\n[查看完整复盘]({url})" if url else "")
+    data = urllib.parse.urlencode({"title": title or f"A股收盘复盘 {o['date']}", "desp": body}).encode()
+    try:
+        urllib.request.urlopen(f"https://sctapi.ftqq.com/{key}.send", data, timeout=20)
+        print("已推送到微信（Server酱）")
+    except Exception as e:
+        print("[警告] 推送失败:", e)
+
+def notify_ntfy(o, title=None, text=None):
+    topic = os.environ.get("NTFY_TOPIC", "").strip()
+    if not topic:
+        print("[提示] 没有读到 NTFY_TOPIC，跳过 ntfy 推送（请检查 GitHub 的 Repository secret 名称和位置）")
+        return
+    msg = {"topic": topic, "title": title or f"A股收盘复盘 {o['date']}", "message": text or o["summary"],
+           "tags": ["chart_with_upwards_trend"]}
+    if os.environ.get("PAGES_URL"):
+        msg["click"] = os.environ["PAGES_URL"]
+    req = urllib.request.Request("https://ntfy.sh", json.dumps(msg).encode("utf-8"),
+                                 {"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req, timeout=20)
+        print("已推送到 ntfy")
+    except Exception as e:
+        print("[警告] ntfy 推送失败:", e)
+
+# 晚间模式（MODE=funds）：只更新基金净值，合并进已有数据，只推送基金这一行
+if os.environ.get("MODE") == "funds":
+    try:
+        base = json.load(open("close_data.json", encoding="utf-8"))
+    except Exception:
+        base = {"date": today.isoformat(), "source": "AkShare"}
+    funds = fetch_funds()
+    if not funds or (not any(f[4] == today.isoformat() for f in funds) and not os.environ.get("FORCE")):
+        print("基金当天净值还没公布或没取到，本次不更新。")
+        sys.exit(0)
+    base["funds"] = funds
+    base["summary"] = build_summary(base)
+    with open("close_data.json", "w", encoding="utf-8") as f:
+        json.dump(base, f, ensure_ascii=False, indent=2)
+    print("已更新基金净值:", funds)
+    ttl, txt = f"基金净值 {today.isoformat()}", fund_line(base)
+    notify_wechat(base, ttl, txt)
+    notify_ntfy(base, ttl, txt)
+    sys.exit(0)
+
 # 1) 指数
 INDEXES = [("上证指数","000001","sh"),("深证成指","399001","sz"),("创业板指","399006","sz"),
            ("沪深300","000300","sh"),("科创50","000688","sh"),("中证1000","000852","sh")]
@@ -145,62 +262,12 @@ sec = attempt("行业板块(东财)", lambda: sectors(pick("stock_board_industry
    or attempt("行业板块(同花顺备用)", lambda: sectors(pick("stock_board_industry_summary_ths")(), "板块"), tries=2)
 if sec: out["sec"] = sec
 
-def build_summary(o):
-    L = []
-    if o.get("idx"):
-        best = max(o["idx"], key=lambda r: r[2]); worst = min(o["idx"], key=lambda r: r[2])
-        main = "、".join(f"{n}{c:+.2f}%" for n, _, c in o["idx"][:3])
-        L.append(f"【指数】{main}。{best[0]}最强（{best[2]:+.2f}%），{worst[0]}最弱（{worst[2]:+.2f}%）。")
-    if o.get("turn"):
-        L.append(f"【量能】两市成交额{o['turn']}" + (f"，{o['turnChg']}" if o.get("turnChg") else "") + "。")
-    if o.get("up") is not None:
-        up, dn = o["up"], o.get("down", 0)
-        tone = "涨多跌少" if up > dn else "跌多涨少" if dn > up else "涨跌均衡"
-        t = f"【情绪】上涨{up}家、下跌{dn}家，{tone}"
-        if "limitUp" in o:
-            t += f"；涨停{o['limitUp']}家、跌停{o.get('limitDown', '暂无')}家"
-        if o.get("north"):
-            t += f"；北向资金净买额{o['north']}"
-        L.append(t + "。")
-    if o.get("sec"):
-        f = lambda rows: "、".join(f"{n}{c:+.2f}%" for n, c in rows)
-        L.append(f"【板块】领涨：{f(o['sec'][:3])}；领跌：{f(o['sec'][3:])}。")
-    return "\n".join(L)
-
-def notify_wechat(o):
-    key = os.environ.get("SERVERCHAN_KEY")
-    if not key:
-        return
-    url = os.environ.get("PAGES_URL", "")
-    body = o["summary"] + (f"\n\n[查看完整复盘]({url})" if url else "")
-    data = urllib.parse.urlencode({"title": f"A股收盘复盘 {o['date']}", "desp": body}).encode()
-    try:
-        urllib.request.urlopen(f"https://sctapi.ftqq.com/{key}.send", data, timeout=20)
-        print("已推送到微信（Server酱）")
-    except Exception as e:
-        print("[警告] 推送失败:", e)
-
-def notify_ntfy(o):
-    topic = os.environ.get("NTFY_TOPIC")
-    if not topic:
-        return
-    msg = {"topic": topic, "title": f"A股收盘复盘 {o['date']}", "message": o["summary"],
-           "tags": ["chart_with_upwards_trend"]}
-    if os.environ.get("PAGES_URL"):
-        msg["click"] = os.environ["PAGES_URL"]
-    req = urllib.request.Request("https://ntfy.sh", json.dumps(msg).encode("utf-8"),
-                                 {"Content-Type": "application/json"})
-    try:
-        urllib.request.urlopen(req, timeout=20)
-        print("已推送到 ntfy")
-    except Exception as e:
-        print("[警告] ntfy 推送失败:", e)
-
 # 云端运行时：非交易日（指数最后日期不是今天）直接退出，不更新数据、不推送
 if os.environ.get("GITHUB_ACTIONS") and not FORCE and out["date"] != today.isoformat():
     print(f"今天不是交易日或数据未更新（最新数据日期 {out['date']}），本次不更新。")
     sys.exit(0)
 
+out["funds"] = fetch_funds()
 out["summary"] = build_summary(out)
 with open("close_data.json", "w", encoding="utf-8") as f:
     json.dump(out, f, ensure_ascii=False, indent=2)
