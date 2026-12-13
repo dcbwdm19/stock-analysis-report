@@ -75,6 +75,9 @@ for name, sym, mk in INDEXES:
     if r:
         rows.append(r)
 out["idx"] = rows
+FORCE = bool(os.environ.get("FORCE"))   # 测试用：非交易日也生成数据（使用最近一个交易日）
+if FORCE and out.get("date"):
+    ymd = out["date"].replace("-", "")
 if turn["t"]:
     out["turn"] = f"{turn['t']/1e12:.2f}万亿"
     if turn["p"]:
@@ -190,7 +193,7 @@ def notify_ntfy(o):
         print("[警告] ntfy 推送失败:", e)
 
 # 云端运行时：非交易日（指数最后日期不是今天）直接退出，不更新数据、不推送
-if os.environ.get("GITHUB_ACTIONS") and out["date"] != today.isoformat():
+if os.environ.get("GITHUB_ACTIONS") and not FORCE and out["date"] != today.isoformat():
     print(f"今天不是交易日或数据未更新（最新数据日期 {out['date']}），本次不更新。")
     sys.exit(0)
 
