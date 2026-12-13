@@ -1,0 +1,203 @@
+#!/usr/bin/env python3
+"""A股收盘数据抓取（AkShare，带备用数据源）。收盘后（15:30 以后）运行，生成 close_data.json，
+再到「A股收盘复盘」页面点“导入今日数据”。
+用法: pip install -U akshare && python fetch_close.py"""
+import json, time, datetime, os, sys, urllib.request, urllib.parse
+import akshare as ak
+
+print("AkShare 版本:", ak.__version__)
+today = datetime.date.today()
+ymd = today.strftime("%Y%m%d")
+out = {"date": today.isoformat(), "source": "AkShare"}
+miss = []
+
+def col(df, *names):
+    for n in names:
+        if n in df.columns:
+            return n
+    raise KeyError(f"缺少列 {names}，实际列: {list(df.columns)}")
+
+blocked = {"em": False}   # 东财行情被限流后，本次运行不再请求，避免延长限流
+
+def attempt(label, fn, tries=3, em=False):
+    if em and blocked["em"]:
+        return None
+    err = None
+    for i in range(tries):
+        try:
+            return fn()
+        except Exception as e:
+            err = e
+            if em and any(k in str(e) for k in ("限流", "push2", "Connection", "断开")):
+                blocked["em"] = True
+                print(f"[提示] 东财行情被限流，本次跳过其余东财行情接口，改用备用源（约5~40分钟后恢复）")
+                return None
+            time.sleep(2)
+    print(f"[警告] {label} 失败: {str(err)[:100]}")
+    return None
+
+def pick(*names):
+    for n in names:
+        f = getattr(ak, n, None)
+        if f:
+            return f
+    raise AttributeError(f"当前 AkShare 没有这些函数: {names}")
+
+# 1) 指数
+INDEXES = [("上证指数","000001","sh"),("深证成指","399001","sz"),("创业板指","399006","sz"),
+           ("沪深300","000300","sh"),("科创50","000688","sh"),("中证1000","000852","sh")]
+turn = {"t": 0.0, "p": 0.0}
+
+def idx_em(name, sym, mk):
+    f = pick("index_zh_hist_em", "index_zh_a_hist")
+    df = f(symbol=sym, period="daily",
+           start_date=(today - datetime.timedelta(days=15)).strftime("%Y%m%d"), end_date=ymd).tail(2)
+    c, p = col(df, "收盘"), col(df, "涨跌幅")
+    if sym in ("000001", "399001"):
+        a = col(df, "成交额")
+        turn["t"] += float(df[a].iloc[-1])
+        if len(df) > 1:
+            turn["p"] += float(df[a].iloc[-2])
+    return [name, round(float(df[c].iloc[-1]), 2), round(float(df[p].iloc[-1]), 2)]
+
+def idx_sina(name, sym, mk):
+    f = pick("index_zh_daily_sina", "stock_zh_index_daily")
+    df = f(symbol=mk + sym).tail(2)
+    c = col(df, "close")
+    last, prev = float(df[c].iloc[-1]), float(df[c].iloc[-2])
+    out["date"] = str(df["date"].iloc[-1])
+    return [name, round(last, 2), round((last / prev - 1) * 100, 2)]
+
+rows = []
+for name, sym, mk in INDEXES:
+    r = attempt(f"指数{name}(东财)", lambda: idx_em(name, sym, mk), tries=1, em=True) \
+        or attempt(f"指数{name}(新浪备用)", lambda: idx_sina(name, sym, mk), tries=2)
+    if r:
+        rows.append(r)
+out["idx"] = rows
+if turn["t"]:
+    out["turn"] = f"{turn['t']/1e12:.2f}万亿"
+    if turn["p"]:
+        out["turnChg"] = f"较前一日 {(turn['t']/turn['p']-1)*100:+.1f}%"
+
+# 1b) 成交额备用：腾讯证券日线（上证+深证，单位元）
+if not turn["t"]:
+    def tx_turn():
+        t = p = 0.0
+        for sym in ("sh000001", "sz399001"):
+            df = pick("index_zh_daily_tx")(symbol=sym).tail(2)
+            a = col(df, "amount")
+            t += float(df[a].iloc[-1]); p += float(df[a].iloc[-2])
+        return t, p
+    r = attempt("成交额(腾讯备用)", tx_turn, tries=2)
+    if r and r[0]:
+        out["turn"] = f"{r[0]/1e12:.2f}万亿"
+        if r[1]:
+            out["turnChg"] = f"较前一日 {(r[0]/r[1]-1)*100:+.1f}%"
+
+# 2) 涨跌家数、涨停跌停：优先东财全市场行情，失败则用乐咕乐股市场活跃度（单次请求）
+spot = attempt("个股行情(东财)", lambda: pick("stock_zh_a_spot_em")(), tries=1, em=True)
+if spot is not None:
+    pc, nm = col(spot, "涨跌幅"), col(spot, "名称")
+    s = spot.dropna(subset=[pc])
+    out["up"], out["down"], out["flat"] = int((s[pc] > 0).sum()), int((s[pc] < 0).sum()), int((s[pc] == 0).sum())
+    top = s.sort_values(pc, ascending=False)
+    out["mov"] = [[r[nm], round(float(r[pc]), 2)] for _, r in top.head(2).iterrows()] + \
+                 [[r[nm], round(float(r[pc]), 2)] for _, r in top.tail(2).iloc[::-1].iterrows()]
+else:
+    def legu():
+        df = pick("stock_market_activity_legu")()
+        m = dict(zip(df[col(df, "item")], df[col(df, "value")]))
+        return {k: int(float(m[k])) for k in ("上涨", "下跌", "平盘")}
+    m = attempt("涨跌家数(乐咕备用)", legu, tries=2)
+    if m:
+        out["up"], out["down"], out["flat"] = m["上涨"], m["下跌"], m["平盘"]
+        print("[提示] 涨跌家数来自乐咕乐股；个股涨跌榜本次缺失")
+
+lu = attempt("涨停", lambda: len(pick("stock_zt_pool_em")(date=ymd)))
+ld = attempt("跌停", lambda: len(pick("stock_zt_pool_dtgc_em")(date=ymd)))
+if lu is not None: out["limitUp"] = lu
+if ld is not None: out["limitDown"] = ld
+
+# 3) 北向资金
+def north():
+    df = pick("stock_hsgt_fund_flow_summary_em")()
+    d = df[df[col(df, "资金方向")] == "北向"]
+    return f"{float(d[col(d, '成交净买额')].sum()):+.1f}亿"
+n = attempt("北向资金", north, tries=2)
+if n: out["north"] = n
+
+# 4) 行业板块：优先东财，失败用同花顺行业一览
+def sectors(df, name_col):
+    n_, p_ = col(df, name_col), col(df, "涨跌幅")
+    df = df.copy(); df[p_] = df[p_].astype(float)
+    df = df.sort_values(p_, ascending=False)
+    return [[r[n_], round(float(r[p_]), 2)] for _, r in df.head(3).iterrows()] + \
+           [[r[n_], round(float(r[p_]), 2)] for _, r in df.tail(2).iloc[::-1].iterrows()]
+sec = attempt("行业板块(东财)", lambda: sectors(pick("stock_board_industry_name_em")(), "板块名称"), tries=1, em=True) \
+   or attempt("行业板块(同花顺备用)", lambda: sectors(pick("stock_board_industry_summary_ths")(), "板块"), tries=2)
+if sec: out["sec"] = sec
+
+def build_summary(o):
+    L = []
+    if o.get("idx"):
+        best = max(o["idx"], key=lambda r: r[2]); worst = min(o["idx"], key=lambda r: r[2])
+        main = "、".join(f"{n}{c:+.2f}%" for n, _, c in o["idx"][:3])
+        L.append(f"【指数】{main}。{best[0]}最强（{best[2]:+.2f}%），{worst[0]}最弱（{worst[2]:+.2f}%）。")
+    if o.get("turn"):
+        L.append(f"【量能】两市成交额{o['turn']}" + (f"，{o['turnChg']}" if o.get("turnChg") else "") + "。")
+    if o.get("up") is not None:
+        up, dn = o["up"], o.get("down", 0)
+        tone = "涨多跌少" if up > dn else "跌多涨少" if dn > up else "涨跌均衡"
+        t = f"【情绪】上涨{up}家、下跌{dn}家，{tone}"
+        if "limitUp" in o:
+            t += f"；涨停{o['limitUp']}家、跌停{o.get('limitDown', '暂无')}家"
+        if o.get("north"):
+            t += f"；北向资金净买额{o['north']}"
+        L.append(t + "。")
+    if o.get("sec"):
+        f = lambda rows: "、".join(f"{n}{c:+.2f}%" for n, c in rows)
+        L.append(f"【板块】领涨：{f(o['sec'][:3])}；领跌：{f(o['sec'][3:])}。")
+    return "\n".join(L)
+
+def notify_wechat(o):
+    key = os.environ.get("SERVERCHAN_KEY")
+    if not key:
+        return
+    url = os.environ.get("PAGES_URL", "")
+    body = o["summary"] + (f"\n\n[查看完整复盘]({url})" if url else "")
+    data = urllib.parse.urlencode({"title": f"A股收盘复盘 {o['date']}", "desp": body}).encode()
+    try:
+        urllib.request.urlopen(f"https://sctapi.ftqq.com/{key}.send", data, timeout=20)
+        print("已推送到微信（Server酱）")
+    except Exception as e:
+        print("[警告] 推送失败:", e)
+
+def notify_ntfy(o):
+    topic = os.environ.get("NTFY_TOPIC")
+    if not topic:
+        return
+    msg = {"topic": topic, "title": f"A股收盘复盘 {o['date']}", "message": o["summary"],
+           "tags": ["chart_with_upwards_trend"]}
+    if os.environ.get("PAGES_URL"):
+        msg["click"] = os.environ["PAGES_URL"]
+    req = urllib.request.Request("https://ntfy.sh", json.dumps(msg).encode("utf-8"),
+                                 {"Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(req, timeout=20)
+        print("已推送到 ntfy")
+    except Exception as e:
+        print("[警告] ntfy 推送失败:", e)
+
+# 云端运行时：非交易日（指数最后日期不是今天）直接退出，不更新数据、不推送
+if os.environ.get("GITHUB_ACTIONS") and out["date"] != today.isoformat():
+    print(f"今天不是交易日或数据未更新（最新数据日期 {out['date']}），本次不更新。")
+    sys.exit(0)
+
+out["summary"] = build_summary(out)
+with open("close_data.json", "w", encoding="utf-8") as f:
+    json.dump(out, f, ensure_ascii=False, indent=2)
+need = {"idx": "指数", "up": "涨跌家数", "turn": "成交额", "north": "北向资金", "sec": "行业板块", "mov": "个股榜"}
+print("已生成 close_data.json；缺失项:", [v for k, v in need.items() if not out.get(k)] or "无")
+notify_wechat(out)
+notify_ntfy(out)

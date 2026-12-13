@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>A股收盘复盘</title>
+<link rel="icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#2563eb">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="收盘复盘">
+<meta name="claude:search" content="手机端A股收盘复盘应用。展示当日上证、深证、创业板、沪深300、科创50、中证1000等指数，涨跌家数、涨停跌停、北向资金、成交额、行业板块和个股涨跌榜，并可一键生成收盘分析。目前使用示例数据，界面类似行情看板。">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>
+:root{--bg:#f5f6f8;--card:#fff;--text:#1a1d23;--sub:#6b7280;--line:#e5e7eb;--up:#e03131;--down:#2f9e44;--accent:#2563eb;color-scheme:light;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0f1115;--card:#1a1d24;--text:#eceff4;--sub:#9aa3b2;--line:#2a2f3a;--up:#ff6b6b;--down:#51cf66;--accent:#6ea0ff;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#0f1115;--card:#1a1d24;--text:#eceff4;--sub:#9aa3b2;--line:#2a2f3a;--up:#ff6b6b;--down:#51cf66;--accent:#6ea0ff;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif}
+.wrap{max-width:480px;margin:0 auto;padding:16px 14px 40px}
+h1{font-size:20px;margin:4px 0 2px}
+.date{color:var(--sub);font-size:13px;margin-bottom:12px}
+.card{background:var(--card);border-radius:14px;padding:14px;margin-bottom:12px;border:1px solid var(--line)}
+.card h2{font-size:14px;color:var(--sub);margin:0 0 10px;font-weight:600}
+.idx{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 8px}
+.idx div{text-align:center}
+.n{font-size:12px;color:var(--sub)}
+.idx .v{font-size:16px;font-weight:700}
+.idx .c{font-size:13px}
+.up{color:var(--up)}.down{color:var(--down)}
+.bar{display:flex;height:10px;border-radius:5px;overflow:hidden;margin:6px 0}
+.bar i{display:block}
+.row{display:flex;justify-content:space-between;padding:7px 0;border-top:1px solid var(--line);font-size:14px}
+.row:first-of-type{border-top:0}
+.row span:last-child{font-variant-numeric:tabular-nums}
+.sub{font-size:12px;color:var(--sub)}
+.kv{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
+.kv .v{font-size:16px;font-weight:700}
+.go{width:100%;padding:12px;border:0;border-radius:10px;background:var(--accent);color:#fff;font-size:15px;font-weight:600}
+.go:disabled{opacity:.5}
+#out{white-space:pre-wrap;margin-top:12px;font-size:14px;line-height:1.7}
+.note{font-size:12px;color:var(--sub);text-align:center;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>A股收盘复盘</h1>
+  <div class="date" id="date"></div>
+  <div class="sub" id="status" style="margin-bottom:10px">加载中…</div>
+  <div class="card"><h2>主要指数</h2><div class="idx" id="idx"></div></div>
+  <div class="card"><h2>市场情绪</h2>
+    <div class="bar" id="bar"></div><div class="sub" id="breadth" style="margin-bottom:12px"></div>
+    <div class="kv" id="kv"></div></div>
+  <div class="card"><h2>行业板块</h2><div id="sec"></div></div>
+  <div class="card"><h2>个股涨跌榜</h2><div id="mov"></div></div>
+  <div class="card"><h2>收盘小结</h2><div id="out"></div></div>
+  <div class="note">小结由规则根据数据自动生成，仅作信息参考，不构成投资建议。红涨绿跌。</div>
+</div>
+<script>
+var d={
+ idx:[["上证指数",3350.21,0.42],["深证成指",10480.5,-0.18],["创业板指",2150.8,0.95],["沪深300",3920.4,0.31],["科创50",985.6,1.52],["中证1000",6120.3,0.67]],
+ up:2860,down:2150,flat:210,limitUp:68,limitDown:9,
+ turn:"1.38万亿",turnChg:"较前一日 +6.2%",north:"+32.5亿",
+ sec:[["半导体",2.8],["券商",1.6],["银行",0.5],["白酒",-1.2],["房地产",-1.9]],
+ mov:[["示例科技A",10.01],["示例电子B",9.98],["示例能源C",-9.97],["示例消费D",-7.3]]
+};
+var el=function(i){return document.getElementById(i)};
+function cls(x){return x>=0?"up":"down"}
+function pct(x){return (x>=0?"+":"")+x.toFixed(2)+"%"}
+function add(p,c,t){var e=document.createElement(p);if(c)e.className=c;if(t!=null)e.textContent=t;return e}
+function kv(box,k,v,c){var w=add("div");w.appendChild(add("div","n",k));w.appendChild(add("div","v "+(c||""),v));box.appendChild(w)}
+el("date").textContent=new Date().toLocaleDateString("zh-CN",{year:"numeric",month:"long",day:"numeric",weekday:"long"})+" 收盘";
+function render(x){
+ d=x;["idx","bar","kv","sec","mov"].forEach(function(i){el(i).textContent=""});
+var ix=el("idx");
+d.idx.forEach(function(r){var c=add("div");c.appendChild(add("div","n",r[0]));c.appendChild(add("div","v "+cls(r[2]),r[1].toLocaleString()));c.appendChild(add("div","c "+cls(r[2]),pct(r[2])));ix.appendChild(c)});
+var tot=d.up+d.down+d.flat||1,bar=el("bar");
+[[d.up,"var(--up)"],[d.flat,"var(--line)"],[d.down,"var(--down)"]].forEach(function(s){var i=add("i");i.style.width=(s[0]/tot*100)+"%";i.style.background=s[1];bar.appendChild(i)});
+el("breadth").textContent="上涨 "+d.up+"  平盘 "+d.flat+"  下跌 "+d.down;
+var k=el("kv");
+kv(k,"两市成交额",d.turn);kv(k,"量能变化",d.turnChg);
+kv(k,"涨停",typeof d.limitUp==="number"?d.limitUp+" 家":d.limitUp,"up");kv(k,"跌停",typeof d.limitDown==="number"?d.limitDown+" 家":d.limitDown,"down");
+kv(k,"北向资金净流入",d.north,"up");
+function list(id,rows){var b=el(id);rows.forEach(function(r){var w=add("div","row");w.appendChild(add("span","",r[0]));w.appendChild(add("span",cls(r[1]),pct(r[1])));b.appendChild(w)})}
+list("sec",d.sec);list("mov",d.mov);
+}
+render(d);
+
+var base={idx:[],sec:[],mov:[],up:0,down:0,flat:0,limitUp:"暂无",limitDown:"暂无",turn:"暂无",turnChg:"",north:"暂无"};
+function load(j){var m=Object.assign({},base,j);render(m);
+  el("status").textContent="数据日期 "+(j.date||"未知")+"，来源 "+(j.source||"导入文件");
+  if(j.date)el("date").textContent=j.date+" 收盘";el("out").textContent=j.summary||""}
+render(base);
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(function(){});
+fetch("close_data.json?t="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()})
+ .then(load).catch(function(){el("status").textContent="暂无数据：请先在 GitHub Actions 里运行一次"});
+</script>
+</body>
+</html>
