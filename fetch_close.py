@@ -126,7 +126,11 @@ if ld is not None: out["limitDown"] = ld
 def north():
     df = pick("stock_hsgt_fund_flow_summary_em")()
     d = df[df[col(df, "资金方向")] == "北向"]
-    return f"{float(d[col(d, '成交净买额')].sum()):+.1f}亿"
+    v = float(d[col(d, '成交净买额')].sum())
+    if v != v or abs(v) < 1e-9:   # 2024年8月起交易所不再披露北向每日净买额，接口常返回0
+        print("[提示] 北向资金净买额为0或无数据（该数据已停止披露），本次不显示")
+        return None
+    return f"{v:+.1f}亿"
 n = attempt("北向资金", north, tries=2)
 if n: out["north"] = n
 

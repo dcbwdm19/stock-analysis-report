@@ -83,7 +83,7 @@ el("breadth").textContent="上涨 "+d.up+"  平盘 "+d.flat+"  下跌 "+d.down;
 var k=el("kv");
 kv(k,"两市成交额",d.turn);kv(k,"量能变化",d.turnChg);
 kv(k,"涨停",typeof d.limitUp==="number"?d.limitUp+" 家":d.limitUp,"up");kv(k,"跌停",typeof d.limitDown==="number"?d.limitDown+" 家":d.limitDown,"down");
-kv(k,"北向资金净流入",d.north,"up");
+if(d.north&&d.north!=="暂无")kv(k,"北向资金净流入",d.north,d.north.charAt(0)==="-"?"down":"up");
 function list(id,rows){var b=el(id);rows.forEach(function(r){var w=add("div","row");w.appendChild(add("span","",r[0]));w.appendChild(add("span",cls(r[1]),pct(r[1])));b.appendChild(w)})}
 list("sec",d.sec);list("mov",d.mov);
 }
