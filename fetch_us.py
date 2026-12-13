@@ -1,0 +1,147 @@
+#!/usr/bin/env python3
+"""美股收盘数据（yfinance 为主，指数用 AkShare 新浪数据做备用）。生成 us_data.json。
+建议美股收盘后（北京时间早上 6:30 以后）运行。仅作信息参考，不构成投资建议。"""
+import json, os, sys, time, datetime, urllib.request, urllib.parse
+
+INDEXES = [("标普500", "^GSPC"), ("纳斯达克", "^IXIC"), ("道琼斯", "^DJI"), ("VIX", "^VIX")]
+SINA = {"^GSPC": ".INX", "^IXIC": ".IXIC", "^DJI": ".DJI"}
+SECTORS = [("科技", "XLK"), ("金融", "XLF"), ("能源", "XLE"), ("医疗", "XLV"), ("可选消费", "XLY"),
+           ("必需消费", "XLP"), ("工业", "XLI"), ("材料", "XLB"), ("公用事业", "XLU"),
+           ("房地产", "XLRE"), ("通信服务", "XLC")]
+
+def read_watch():
+    try:
+        lines = open("us_watch.txt", encoding="utf-8").read().splitlines()
+    except FileNotFoundError:
+        return []
+    rows = []
+    for l in lines:
+        code, _, label = l.partition("#")
+        code = code.strip().upper()
+        if code:
+            rows.append((code, label.strip() or code))
+    return rows
+
+def download(tickers):
+    import yfinance as yf
+    err = None
+    for i in range(3):
+        try:
+            df = yf.download(tickers, period="10d", interval="1d", auto_adjust=False,
+                             progress=False, group_by="ticker", threads=False)
+            if df is not None and not df.empty:
+                return df
+            err = "返回空数据"
+        except Exception as e:
+            err = e
+        time.sleep(5 * (i + 1))
+    print("[警告] yfinance 下载失败:", str(err)[:120])
+    return None
+
+def last2(df, t):
+    """返回 (日期, 最新收盘, 前一日收盘)"""
+    try:
+        s = df[t]["Close"].dropna()
+    except Exception:
+        return None
+    if len(s) < 2:
+        return None
+    return s.index[-1].date(), float(s.iloc[-1]), float(s.iloc[-2])
+
+def sina_last2(t):
+    try:
+        import akshare as ak
+        d = ak.index_us_daily_sina(symbol=SINA[t]).tail(2)
+        return (datetime.date.fromisoformat(str(d["date"].iloc[-1])[:10]),
+                float(d["close"].iloc[-1]), float(d["close"].iloc[-2]))
+    except Exception as e:
+        print(f"[警告] {t} 新浪备用也失败: {str(e)[:100]}")
+        return None
+
+watch = read_watch()
+tickers = [t for _, t in INDEXES] + [t for _, t in SECTORS] + [c for c, _ in watch]
+df = download(tickers)
+out = {"source": "yfinance"}
+pc = lambda r: round((r[1] / r[2] - 1) * 100, 2)
+
+idx, dates = [], []
+for name, t in INDEXES:
+    r = last2(df, t) if df is not None else None
+    if r is None and t in SINA:
+        r = sina_last2(t)
+        if r:
+            out["source"] = "yfinance + 新浪(部分)"
+    if r:
+        idx.append([name, round(r[1], 2), pc(r)]); dates.append(r[0])
+if not idx:
+    print("[错误] 所有指数都没取到，本次失败。")
+    sys.exit(1)
+out["date"] = max(dates).isoformat()
+out["idx"] = idx
+
+sec = []
+for name, t in SECTORS:
+    r = last2(df, t) if df is not None else None
+    if r:
+        sec.append([name, pc(r)])
+out["sec"] = sorted(sec, key=lambda x: -x[1])
+out["watch"] = []
+for code, label in watch:
+    r = last2(df, code) if df is not None else None
+    if r:
+        out["watch"].append([code, label, round(r[1], 2), pc(r)])
+    else:
+        print(f"[警告] {code} 没取到数据")
+
+def build_summary(o):
+    L = []
+    main = "、".join(f"{n}{c:+.2f}%" for n, _, c in o["idx"] if n != "VIX")
+    vix = next((r for r in o["idx"] if r[0] == "VIX"), None)
+    if main:
+        L.append(f"【指数】{main}" + (f"；VIX {vix[1]}（{vix[2]:+.2f}%）" if vix else "") + "。")
+    if len(o["sec"]) >= 5:
+        f = lambda rows: "、".join(f"{n}{c:+.2f}%" for n, c in rows)
+        L.append(f"【板块】领涨：{f(o['sec'][:3])}；领跌：{f(o['sec'][-2:][::-1])}。")
+    if o["watch"]:
+        limit = int(os.environ.get("PUSH_MAX_US") or 8)
+        w = sorted(o["watch"], key=lambda x: -abs(x[3]))
+        t = "；".join(f"{lab}{c:+.2f}%" for _, lab, _, c in w[:limit])
+        more = f"；另有{len(w) - limit}只见页面" if len(w) > limit else ""
+        L.append(f"【自选】{t}{more}。")
+    return "\n".join(L)
+
+out["summary"] = build_summary(out)
+
+today_utc = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+if os.environ.get("GITHUB_ACTIONS") and not os.environ.get("FORCE") and out["date"] != today_utc:
+    print(f"最新数据日期 {out['date']}，不是今天的美股交易日（周末或休市），本次不更新。")
+    sys.exit(0)
+
+with open("us_data.json", "w", encoding="utf-8") as f:
+    json.dump(out, f, ensure_ascii=False, indent=2)
+print(f"已生成 us_data.json：指数 {len(idx)}，板块 {len(sec)}，自选 {len(out['watch'])}/{len(watch)}")
+
+title = f"美股收盘复盘 {out['date']}"
+url = os.environ.get("PAGES_URL", "")
+key = os.environ.get("SERVERCHAN_KEY")
+if key:
+    body = out["summary"] + (f"\n\n[查看完整复盘]({url})" if url else "")
+    try:
+        urllib.request.urlopen(f"https://sctapi.ftqq.com/{key}.send",
+                               urllib.parse.urlencode({"title": title, "desp": body}).encode(), timeout=20)
+        print("已推送到微信（Server酱）")
+    except Exception as e:
+        print("[警告] 推送失败:", e)
+topic = os.environ.get("NTFY_TOPIC", "").strip()
+if not topic:
+    print("[提示] 没有读到 NTFY_TOPIC，跳过 ntfy 推送")
+else:
+    msg = {"topic": topic, "title": title, "message": out["summary"], "tags": ["flag-us"]}
+    if url:
+        msg["click"] = url
+    try:
+        urllib.request.urlopen(urllib.request.Request("https://ntfy.sh", json.dumps(msg).encode("utf-8"),
+                               {"Content-Type": "application/json"}), timeout=20)
+        print("已推送到 ntfy")
+    except Exception as e:
+        print("[警告] ntfy 推送失败:", e)

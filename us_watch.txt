@@ -1,0 +1,8 @@
+# 每行一个美股或ETF代码，# 后面是页面上显示的名称（可不写）。在 GitHub 网页上直接编辑即可增减
+AAPL   # 苹果
+MSFT   # 微软
+NVDA   # 英伟达
+GOOGL  # 谷歌
+AMZN   # 亚马逊
+META   # Meta
+TSLA   # 特斯拉

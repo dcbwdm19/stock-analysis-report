@@ -1,0 +1,46 @@
+name: daily-close
+on:
+  schedule:
+    - cron: "40 7 * * 1-5"    # 北京时间 15:40：A股收盘数据
+    - cron: "30 13 * * 1-5"   # 北京时间 21:30：场外基金净值 + 4433筛选
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "非交易日也强制生成数据（测试用）"
+        type: boolean
+        default: false
+      funds_only:
+        description: "只更新基金净值和4433筛选（测试用）"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -U akshare
+      - name: Fetch data
+        env:
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          FORCE: ${{ inputs.force && '1' || '' }}
+          MODE: ${{ (github.event.schedule == '30 13 * * 1-5' || inputs.funds_only) && 'funds' || '' }}
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: python fetch_close.py
+      - name: Fund screen (4433)
+        if: ${{ github.event.schedule == '30 13 * * 1-5' || inputs.funds_only }}
+        continue-on-error: true
+        run: python fund_screen.py
+      - name: Commit data
+        run: |
+          git config user.name "close-bot"
+          git config user.email "close-bot@users.noreply.github.com"
+          for f in close_data.json fund_screen.json; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          git diff --cached --quiet || (git commit -m "data $(date -u +%F)" && git push)

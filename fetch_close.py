@@ -79,14 +79,18 @@ def fetch_funds():
     print(f"基金取数结果：{len(rows)}/{len(codes)} 只成功")
     return rows
 
-def fund_line(o):
-    parts = []
-    for code, name, nav, pct, d in o["funds"]:
+def fund_line(o, limit=None):
+    """推送和小结里的基金行：最多显示 limit 只（默认8，按涨跌幅绝对值从大到小）；页面和 JSON 里保留全部。"""
+    limit = limit or int(os.environ.get("PUSH_MAX_FUNDS") or 8)
+    funds = sorted(o["funds"], key=lambda f: -abs(f[3]) if f[3] is not None else 1)
+    shown, parts = funds[:limit], []
+    for code, name, nav, pct, d in shown:
         p = f"{name}{pct:+.2f}%" if pct is not None else f"{name}（涨幅暂无）"
         if d and o.get("date") and d < o["date"]:
             p += f"（净值日期{d[5:]}，当天净值未公布）"
         parts.append(p)
-    return "【基金】" + "；".join(parts) + "。"
+    more = f"；另有{len(funds) - limit}只见页面" if len(funds) > limit else ""
+    return "【基金】" + "；".join(parts) + more + "。"
 
 def build_summary(o):
     L = []

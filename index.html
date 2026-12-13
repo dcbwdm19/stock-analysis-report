@@ -43,11 +43,16 @@ h1{font-size:20px;margin:4px 0 2px}
 .go:disabled{opacity:.5}
 #out{white-space:pre-wrap;margin-top:12px;font-size:14px;line-height:1.7}
 .note{font-size:12px;color:var(--sub);text-align:center;margin-top:8px}
+.tabs{display:flex;gap:8px;margin:6px 0 12px}
+.tabs button{flex:1;padding:9px 0;border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;font-size:14px}
+.tabs button.on{background:var(--accent);border-color:var(--accent);color:#fff}
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>A股收盘复盘</h1>
+  <h1>收盘复盘</h1>
+  <div class="tabs"><button id="tabcn" class="on">A股</button><button id="tabus">美股</button></div>
+  <div id="cn">
   <div class="date" id="date"></div>
   <div class="sub" id="status" style="margin-bottom:10px">加载中…</div>
   <div class="card"><h2>主要指数</h2><div class="idx" id="idx"></div></div>
@@ -59,6 +64,14 @@ h1{font-size:20px;margin:4px 0 2px}
   <div class="card" id="fundcard" style="display:none"><h2>我的基金（场外净值）</h2><div id="fund"></div></div>
   <div class="card" id="scrcard" style="display:none"><h2>基金筛选（4433）</h2><div id="scr"></div></div>
   <div class="card"><h2>收盘小结</h2><div id="out"></div></div>
+  </div>
+  <div id="us" style="display:none">
+    <div class="sub" id="us_status" style="margin-bottom:10px">加载中…</div>
+    <div class="card"><h2>主要指数</h2><div class="idx" id="us_idx"></div></div>
+    <div class="card"><h2>行业板块（ETF）</h2><div id="us_sec"></div></div>
+    <div class="card"><h2>我的自选</h2><div id="us_watch"></div></div>
+    <div class="card"><h2>收盘小结</h2><div id="us_out" style="white-space:pre-wrap;font-size:14px;line-height:1.7"></div></div>
+  </div>
   <div class="note">小结由规则根据数据自动生成，仅作信息参考，不构成投资建议。红涨绿跌。</div>
 </div>
 <script>
@@ -123,6 +136,21 @@ function renderScreen(j){
   el("scrcard").style.display="";
 }
 fetch("fund_screen.json?t="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(renderScreen).catch(function(){});
+
+function showTab(w){el("cn").style.display=w==="cn"?"":"none";el("us").style.display=w==="us"?"":"none";
+ el("tabcn").className=w==="cn"?"on":"";el("tabus").className=w==="us"?"on":"";
+ try{history.replaceState(null,"",w==="us"?"#us":location.pathname)}catch(e){}}
+el("tabcn").onclick=function(){showTab("cn")};el("tabus").onclick=function(){showTab("us")};
+if(location.hash==="#us")showTab("us");
+function renderUS(j){
+  ["us_idx","us_sec","us_watch"].forEach(function(i){el(i).textContent=""});
+  (j.idx||[]).forEach(function(r){var c=add("div");c.appendChild(add("div","n",r[0]));c.appendChild(add("div","v "+cls(r[2]),r[1].toLocaleString()));c.appendChild(add("div","c "+cls(r[2]),pct(r[2])));el("us_idx").appendChild(c)});
+  (j.sec||[]).forEach(function(r){var w=add("div","row");w.appendChild(add("span","",r[0]));w.appendChild(add("span",cls(r[1]),pct(r[1])));el("us_sec").appendChild(w)});
+  (j.watch||[]).forEach(function(r){var w=add("div","row"),l=add("span","",r[1]);l.appendChild(add("div","sub",r[0]+" · 收盘 "+r[2]));w.appendChild(l);w.appendChild(add("span",cls(r[3]),pct(r[3])));el("us_watch").appendChild(w)});
+  el("us_out").textContent=j.summary||"";
+  el("us_status").textContent="美股 "+j.date+" 收盘（美东），来源 "+(j.source||"yfinance");
+}
+fetch("us_data.json?t="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(renderUS).catch(function(){el("us_status").textContent="暂无美股数据：请先在 GitHub Actions 里运行 us-close"});
 </script>
 </body>
 </html>
