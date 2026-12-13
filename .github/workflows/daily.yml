@@ -2,7 +2,7 @@ name: daily-close
 on:
   schedule:
     - cron: "40 7 * * 1-5"    # 北京时间 15:40：A股收盘数据
-    - cron: "30 13 * * 1-5"   # 北京时间 21:30：场外基金当天净值
+    - cron: "30 13 * * 1-5"   # 北京时间 21:30：场外基金净值 + 4433筛选
   workflow_dispatch:
     inputs:
       force:
@@ -10,7 +10,7 @@ on:
         type: boolean
         default: false
       funds_only:
-        description: "只更新基金净值（测试用）"
+        description: "只更新基金净值和4433筛选（测试用）"
         type: boolean
         default: false
 permissions:
@@ -32,10 +32,15 @@ jobs:
           MODE: ${{ (github.event.schedule == '30 13 * * 1-5' || inputs.funds_only) && 'funds' || '' }}
           PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: python fetch_close.py
+      - name: Fund screen (4433)
+        if: ${{ github.event.schedule == '30 13 * * 1-5' || inputs.funds_only }}
+        continue-on-error: true
+        run: python fund_screen.py
       - name: Commit data
         run: |
-          [ -f close_data.json ] || { echo "没有数据文件（非交易日），跳过提交"; exit 0; }
           git config user.name "close-bot"
           git config user.email "close-bot@users.noreply.github.com"
-          git add close_data.json
+          for f in close_data.json fund_screen.json; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
           git diff --cached --quiet || (git commit -m "data $(date -u +%F)" && git push)
