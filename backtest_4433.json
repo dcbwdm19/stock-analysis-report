@@ -1,1 +1,286 @@
-{}
+{
+  "混合型-偏股": {
+    "summary": [
+      {
+        "strat": "A_5周期",
+        "h": 3,
+        "dates": 23,
+        "avg_selected": 9.3,
+        "sel_mean": 4.32,
+        "peer_mean": 2.71,
+        "excess": 1.61,
+        "pos_dates": 57.0,
+        "hit": 55.0
+      },
+      {
+        "strat": "A_5周期",
+        "h": 6,
+        "dates": 22,
+        "avg_selected": 7.7,
+        "sel_mean": 10.69,
+        "peer_mean": 7.63,
+        "excess": 3.06,
+        "pos_dates": 55.0,
+        "hit": 57.0
+      },
+      {
+        "strat": "A_5周期",
+        "h": 12,
+        "dates": 20,
+        "avg_selected": 7.4,
+        "sel_mean": 13.88,
+        "peer_mean": 14.33,
+        "excess": -0.45,
+        "pos_dates": 55.0,
+        "hit": 47.0
+      },
+      {
+        "strat": "B_完整含5年",
+        "h": 3,
+        "dates": 13,
+        "avg_selected": 5.5,
+        "sel_mean": 3.28,
+        "peer_mean": 1.28,
+        "excess": 2.0,
+        "pos_dates": 38.0,
+        "hit": 49.0
+      },
+      {
+        "strat": "B_完整含5年",
+        "h": 6,
+        "dates": 12,
+        "avg_selected": 3.9,
+        "sel_mean": 13.68,
+        "peer_mean": 7.24,
+        "excess": 6.44,
+        "pos_dates": 58.0,
+        "hit": 63.0
+      },
+      {
+        "strat": "B_完整含5年",
+        "h": 12,
+        "dates": 10,
+        "avg_selected": 3.8,
+        "sel_mean": 11.71,
+        "peer_mean": 10.66,
+        "excess": 1.05,
+        "pos_dates": 40.0,
+        "hit": 49.0
+      },
+      {
+        "strat": "C_仅近1年前1/4",
+        "h": 3,
+        "dates": 27,
+        "avg_selected": 37.3,
+        "sel_mean": 3.72,
+        "peer_mean": 2.72,
+        "excess": 1.0,
+        "pos_dates": 56.0,
+        "hit": 50.0
+      },
+      {
+        "strat": "C_仅近1年前1/4",
+        "h": 6,
+        "dates": 26,
+        "avg_selected": 36.6,
+        "sel_mean": 7.91,
+        "peer_mean": 6.12,
+        "excess": 1.79,
+        "pos_dates": 54.0,
+        "hit": 54.0
+      },
+      {
+        "strat": "C_仅近1年前1/4",
+        "h": 12,
+        "dates": 24,
+        "avg_selected": 35.0,
+        "sel_mean": 12.48,
+        "peer_mean": 10.51,
+        "excess": 1.97,
+        "pos_dates": 71.0,
+        "hit": 54.0
+      }
+    ],
+    "A_6m_excess_by_year": {
+      "2019": {
+        "excess": 13.59,
+        "dates": 1
+      },
+      "2020": {
+        "excess": -1.75,
+        "dates": 4
+      },
+      "2021": {
+        "excess": 0.05,
+        "dates": 3
+      },
+      "2022": {
+        "excess": -4.98,
+        "dates": 1
+      },
+      "2023": {
+        "excess": 2.23,
+        "dates": 4
+      },
+      "2024": {
+        "excess": -0.32,
+        "dates": 4
+      },
+      "2025": {
+        "excess": 9.71,
+        "dates": 4
+      },
+      "2026": {
+        "excess": 19.15,
+        "dates": 1
+      }
+    },
+    "range": [
+      "2003-10-24",
+      "2026-12-14"
+    ],
+    "funds": 244
+  },
+  "股票型": {
+    "summary": [
+      {
+        "strat": "A_5周期",
+        "h": 3,
+        "dates": 27,
+        "avg_selected": 12.7,
+        "sel_mean": 3.96,
+        "peer_mean": 3.16,
+        "excess": 0.8,
+        "pos_dates": 37.0,
+        "hit": 47.0
+      },
+      {
+        "strat": "A_5周期",
+        "h": 6,
+        "dates": 26,
+        "avg_selected": 11.2,
+        "sel_mean": 8.97,
+        "peer_mean": 7.02,
+        "excess": 1.95,
+        "pos_dates": 50.0,
+        "hit": 50.0
+      },
+      {
+        "strat": "A_5周期",
+        "h": 12,
+        "dates": 24,
+        "avg_selected": 10.2,
+        "sel_mean": 12.26,
+        "peer_mean": 12.38,
+        "excess": -0.13,
+        "pos_dates": 38.0,
+        "hit": 47.0
+      },
+      {
+        "strat": "B_完整含5年",
+        "h": 3,
+        "dates": 20,
+        "avg_selected": 8.3,
+        "sel_mean": 3.1,
+        "peer_mean": 2.66,
+        "excess": 0.44,
+        "pos_dates": 40.0,
+        "hit": 40.0
+      },
+      {
+        "strat": "B_完整含5年",
+        "h": 6,
+        "dates": 19,
+        "avg_selected": 6.9,
+        "sel_mean": 6.12,
+        "peer_mean": 4.57,
+        "excess": 1.55,
+        "pos_dates": 37.0,
+        "hit": 47.0
+      },
+      {
+        "strat": "B_完整含5年",
+        "h": 12,
+        "dates": 17,
+        "avg_selected": 5.9,
+        "sel_mean": 4.99,
+        "peer_mean": 7.04,
+        "excess": -2.05,
+        "pos_dates": 35.0,
+        "hit": 50.0
+      },
+      {
+        "strat": "C_仅近1年前1/4",
+        "h": 3,
+        "dates": 27,
+        "avg_selected": 50.1,
+        "sel_mean": 4.31,
+        "peer_mean": 3.16,
+        "excess": 1.15,
+        "pos_dates": 67.0,
+        "hit": 54.0
+      },
+      {
+        "strat": "C_仅近1年前1/4",
+        "h": 6,
+        "dates": 26,
+        "avg_selected": 49.6,
+        "sel_mean": 9.6,
+        "peer_mean": 7.02,
+        "excess": 2.58,
+        "pos_dates": 73.0,
+        "hit": 54.0
+      },
+      {
+        "strat": "C_仅近1年前1/4",
+        "h": 12,
+        "dates": 24,
+        "avg_selected": 48.6,
+        "sel_mean": 15.57,
+        "peer_mean": 12.38,
+        "excess": 3.19,
+        "pos_dates": 75.0,
+        "hit": 55.0
+      }
+    ],
+    "A_6m_excess_by_year": {
+      "2019": {
+        "excess": -1.78,
+        "dates": 1
+      },
+      "2020": {
+        "excess": -2.32,
+        "dates": 4
+      },
+      "2021": {
+        "excess": 0.95,
+        "dates": 4
+      },
+      "2022": {
+        "excess": -4.55,
+        "dates": 4
+      },
+      "2023": {
+        "excess": 2.82,
+        "dates": 4
+      },
+      "2024": {
+        "excess": -2.03,
+        "dates": 4
+      },
+      "2025": {
+        "excess": 14.1,
+        "dates": 4
+      },
+      "2026": {
+        "excess": 16.55,
+        "dates": 1
+      }
+    },
+    "range": [
+      "2006-09-20",
+      "2026-12-14"
+    ],
+    "funds": 264
+  }
+}
