@@ -36,4 +36,10 @@ jobs:
           git config user.name "close-bot"
           git config user.email "close-bot@users.noreply.github.com"
           if [ -f us_data.json ]; then git add us_data.json; fi
-          git diff --cached --quiet || (git commit -m "us data $(date -u +%F)" && git pull --rebase && git push)
+          git diff --cached --quiet && exit 0
+          git commit -m "us data $(date -u +%F)"
+          for i in 1 2 3; do
+            git pull --rebase -X theirs && git push && exit 0
+            sleep 5
+          done
+          exit 1
