@@ -6,4 +6,3 @@ GOOGL  # 谷歌
 AMZN   # 亚马逊
 META   # Meta
 TSLA   # 特斯拉
-AMD    #超微

@@ -63,6 +63,7 @@ h1{font-size:20px;margin:4px 0 2px}
   <div class="card"><h2>个股涨跌榜</h2><div id="mov"></div></div>
   <div class="card" id="fundcard" style="display:none"><h2>我的基金（场外净值）</h2><div id="fund"></div></div>
   <div class="card" id="scrcard" style="display:none"><h2>基金筛选（4433）</h2><div id="scr"></div></div>
+  <div class="card" id="aicard" style="display:none"><h2>AI 复盘</h2><div id="ai" style="white-space:pre-wrap;font-size:14px;line-height:1.7"></div><div class="sub" style="margin-top:8px">由 AI 根据当天数据生成，不含新闻信息，仅供参考，不构成投资建议。</div></div>
   <div class="card"><h2>收盘小结</h2><div id="out"></div></div>
   </div>
   <div id="us" style="display:none">
@@ -70,7 +71,8 @@ h1{font-size:20px;margin:4px 0 2px}
     <div class="card"><h2>主要指数</h2><div class="idx" id="us_idx"></div></div>
     <div class="card"><h2>行业板块（ETF）</h2><div id="us_sec"></div></div>
     <div class="card"><h2>我的自选</h2><div id="us_watch"></div></div>
-    <div class="card"><h2>收盘小结</h2><div id="us_out" style="white-space:pre-wrap;font-size:14px;line-height:1.7"></div></div>
+    <div class="card" id="us_aicard" style="display:none"><h2>AI 复盘</h2><div id="us_ai" style="white-space:pre-wrap;font-size:14px;line-height:1.7"></div><div class="sub" style="margin-top:8px">由 AI 根据当天数据生成，不含新闻信息，仅供参考，不构成投资建议。</div></div>
+  <div class="card"><h2>收盘小结</h2><div id="us_out" style="white-space:pre-wrap;font-size:14px;line-height:1.7"></div></div>
   </div>
   <div class="note">小结由规则根据数据自动生成，仅作信息参考，不构成投资建议。红涨绿跌。</div>
 </div>
@@ -104,6 +106,7 @@ list("sec",d.sec);list("mov",d.mov);
  var fb=el("fund");fb.textContent="";
  (d.funds||[]).forEach(function(r){var w=add("div","row"),l=add("span","",r[1]);l.appendChild(add("div","sub",r[0]+" · 净值 "+r[2]+" · "+r[4]));w.appendChild(l);w.appendChild(add("span",r[3]==null?"":cls(r[3]),r[3]==null?"暂无":pct(r[3])));fb.appendChild(w)});
  el("fundcard").style.display=(d.funds&&d.funds.length)?"":"none";
+ el("ai").textContent=d.ai||"";el("aicard").style.display=d.ai?"":"none";
 }
 render(d);
 
@@ -148,6 +151,7 @@ function renderUS(j){
   (j.sec||[]).forEach(function(r){var w=add("div","row");w.appendChild(add("span","",r[0]));w.appendChild(add("span",cls(r[1]),pct(r[1])));el("us_sec").appendChild(w)});
   (j.watch||[]).forEach(function(r){var w=add("div","row"),l=add("span","",r[1]);l.appendChild(add("div","sub",r[0]+" · 收盘 "+r[2]));w.appendChild(l);w.appendChild(add("span",cls(r[3]),pct(r[3])));el("us_watch").appendChild(w)});
   el("us_out").textContent=j.summary||"";
+  el("us_ai").textContent=j.ai||"";el("us_aicard").style.display=j.ai?"":"none";
   el("us_status").textContent="美股 "+j.date+" 收盘（美东），来源 "+(j.source||"yfinance");
 }
 fetch("us_data.json?t="+Date.now(),{cache:"no-store"}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(renderUS).catch(function(){el("us_status").textContent="暂无美股数据：请先在 GitHub Actions 里运行 us-close"});
