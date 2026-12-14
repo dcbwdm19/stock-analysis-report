@@ -117,6 +117,22 @@ if os.environ.get("GITHUB_ACTIONS") and not os.environ.get("FORCE") and out["dat
     print(f"最新数据日期 {out['date']}，不是今天的美股交易日（周末或休市），本次不更新。")
     sys.exit(0)
 
+if os.environ.get("EVENT") == "schedule":
+    try:
+        prev = json.load(open("us_data.json", encoding="utf-8"))
+        if prev.get("date") == out["date"] and prev.get("idx"):
+            print("这个交易日的美股数据已经生成过，本次跳过。")
+            sys.exit(0)
+    except (FileNotFoundError, ValueError):
+        pass
+
+try:
+    import ai_review
+    out["ai"] = ai_review.review("美股", {k: out[k] for k in ("date", "idx", "sec", "watch") if k in out})
+except Exception as e:
+    print("[警告] AI 复盘模块出错:", e)
+    out["ai"] = None
+
 with open("us_data.json", "w", encoding="utf-8") as f:
     json.dump(out, f, ensure_ascii=False, indent=2)
 print(f"已生成 us_data.json：指数 {len(idx)}，板块 {len(sec)}，自选 {len(out['watch'])}/{len(watch)}")
@@ -125,7 +141,7 @@ title = f"美股收盘复盘 {out['date']}"
 url = os.environ.get("PAGES_URL", "")
 key = os.environ.get("SERVERCHAN_KEY")
 if key:
-    body = out["summary"] + (f"\n\n[查看完整复盘]({url})" if url else "")
+    body = (out.get("ai") or out["summary"]) + (f"\n\n[查看完整复盘]({url})" if url else "")
     try:
         urllib.request.urlopen(f"https://sctapi.ftqq.com/{key}.send",
                                urllib.parse.urlencode({"title": title, "desp": body}).encode(), timeout=20)
@@ -136,7 +152,7 @@ topic = os.environ.get("NTFY_TOPIC", "").strip()
 if not topic:
     print("[提示] 没有读到 NTFY_TOPIC，跳过 ntfy 推送")
 else:
-    msg = {"topic": topic, "title": title, "message": out["summary"], "tags": ["flag-us"]}
+    msg = {"topic": topic, "title": title, "message": out.get("ai") or out["summary"], "tags": ["flag-us"]}
     if url:
         msg["click"] = url
     try:

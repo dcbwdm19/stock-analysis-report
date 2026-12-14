@@ -166,6 +166,16 @@ if os.environ.get("MODE") == "funds":
     notify_ntfy(base, ttl, txt)
     sys.exit(0)
 
+# 定时任务有多个补跑时间点：今天的收盘数据如果已经生成过，就直接跳过，避免重复推送和重复调用 AI
+if os.environ.get("GITHUB_ACTIONS") and os.environ.get("EVENT") == "schedule":
+    try:
+        prev = json.load(open("close_data.json", encoding="utf-8"))
+        if prev.get("date") == today.isoformat() and prev.get("idx"):
+            print("今天的收盘数据已经生成过，本次跳过。")
+            sys.exit(0)
+    except (FileNotFoundError, ValueError):
+        pass
+
 # 1) 指数
 INDEXES = [("上证指数","000001","sh"),("深证成指","399001","sz"),("创业板指","399006","sz"),
            ("沪深300","000300","sh"),("科创50","000688","sh"),("中证1000","000852","sh")]
@@ -275,9 +285,16 @@ if os.environ.get("GITHUB_ACTIONS") and not FORCE and out["date"] != today.isofo
 
 out["funds"] = fetch_funds()
 out["summary"] = build_summary(out)
+try:
+    import ai_review
+    keys = ("date", "idx", "up", "down", "flat", "limitUp", "limitDown", "turn", "turnChg", "north", "sec", "mov")
+    out["ai"] = ai_review.review("A股", {k: out[k] for k in keys if k in out})
+except Exception as e:
+    print("[警告] AI 复盘模块出错:", e)
+    out["ai"] = None
 with open("close_data.json", "w", encoding="utf-8") as f:
     json.dump(out, f, ensure_ascii=False, indent=2)
 need = {"idx": "指数", "up": "涨跌家数", "turn": "成交额", "north": "北向资金", "sec": "行业板块", "mov": "个股榜"}
 print("已生成 close_data.json；缺失项:", [v for k, v in need.items() if not out.get(k)] or "无")
-notify_wechat(out)
-notify_ntfy(out)
+notify_wechat(out, text=out.get("ai"))
+notify_ntfy(out, text=out.get("ai"))
