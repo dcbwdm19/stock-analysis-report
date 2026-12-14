@@ -19,6 +19,7 @@ REQ_SLEEP = float(os.environ.get("REQ_SLEEP") or 0.2)
 MIN_N = 30      # 排名人群至少多少只
 MIN_SEL = 3     # 当期选出的基金少于这个数就跳过该期
 os.makedirs(CACHE, exist_ok=True)
+DIAG = {"done": False}
 
 def fetch(code):
     path = os.path.join(CACHE, f"{code}.csv")
@@ -27,12 +28,21 @@ def fetch(code):
     err = None
     for i in range(3):
         try:
-            df = ak.fund_open_fund_info_em(symbol=code, indicator="累计收益率走势", period="成立来")
-            v = 1 + pd.to_numeric(df["累计收益率"], errors="coerce") / 100
-            s = pd.Series(v.values, index=pd.to_datetime(df["日期"]))
+            # 单位净值走势来自 pingzhongdata，是完整的日度历史；用日增长率连乘得到含分红的收益指数
+            df = ak.fund_open_fund_info_em(symbol=code, indicator="单位净值走势", period="成立来")
+            g = pd.to_numeric(df["日增长率"], errors="coerce")
+            if g.isna().mean() > 0.2:
+                v = pd.to_numeric(df["单位净值"], errors="coerce")
+            else:
+                v = (1 + g.fillna(0) / 100).cumprod()
+            s = pd.Series(v.values, index=pd.to_datetime(df["净值日期"]))
             s = s[~s.index.duplicated()].sort_index().dropna()
             s = s[s > 0]
             time.sleep(REQ_SLEEP)
+            if not DIAG["done"]:
+                DIAG["done"] = True
+                gaps = s.index.to_series().diff().dt.days.dropna()
+                print(f"  [诊断] {code}: {len(s)} 个点，{s.index[0].date()} 至 {s.index[-1].date()}，中位间隔 {gaps.median()} 天")
             if len(s) > 250:
                 s.to_csv(path, header=["v"])
                 return s
@@ -162,6 +172,9 @@ if __name__ == "__main__":
         for _, r in sm.iterrows():
             md.append(f"| {r.strat} | {r.h}个月 | {r.dates} | {r.avg_selected} | {r.sel_mean} | {r.peer_mean} | {r.excess:+} | {int(r.pos_dates)}% | {int(r.hit)}% |")
         md.append("\nA策略持有6个月的超额，按调仓年份：" + "；".join(f"{y}年 {v['excess']:+}（{v['dates']}期）" for y, v in results[ftype]["A_6m_excess_by_year"].items()) + "\n")
+    if not results:
+        open("backtest_4433.md", "w", encoding="utf-8").write("# 4433 规则历史回测\n\n本次没有产出结果：数据不足或取数失败，详见运行日志。\n")
+        sys.exit("[错误] 没有任何基金类型产出回测结果，请看上面的日志。")
     caveat = """## 怎么读这份结果（必读）
 - **幸存者偏差**：基金列表只包含现在还存在的基金，已清盘、合并的差基金不在里面，所有基金的收益都会被高估；选中基金和同类都受影响，但程度不一定相同。
 - **样本很少**：季度调仓，6个月、12个月的持有窗口互相重叠，真正独立的观察只有几个，不能当作统计上显著的证据。3个月持有是不重叠的，但期数也只有二十来期。
