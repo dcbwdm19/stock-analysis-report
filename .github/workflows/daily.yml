@@ -2,6 +2,8 @@ name: daily-close
 on:
   schedule:
     - cron: "40 7 * * 1-5"    # 北京时间 15:40：A股收盘数据
+    - cron: "10 8 * * 1-5"    # 北京时间 16:10：补跑（已生成则自动跳过）
+    - cron: "0 9 * * 1-5"     # 北京时间 17:00：补跑（已生成则自动跳过）
     - cron: "30 13 * * 1-5"   # 北京时间 21:30：场外基金净值 + 4433筛选
   workflow_dispatch:
     inputs:
@@ -28,7 +30,10 @@ jobs:
         env:
           SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
           FORCE: ${{ inputs.force && '1' || '' }}
+          EVENT: ${{ github.event_name }}
           MODE: ${{ (github.event.schedule == '30 13 * * 1-5' || inputs.funds_only) && 'funds' || '' }}
           PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
         run: python fetch_close.py
