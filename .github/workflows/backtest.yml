@@ -1,0 +1,53 @@
+name: backtest-4433
+on:
+  workflow_dispatch:
+    inputs:
+      max_funds:
+        description: "每个基金类型最多抽样多少只（先用300试跑，没问题再加大到1000以上）"
+        default: "300"
+        type: string
+      fund_types:
+        description: "基金类型，逗号分隔"
+        default: "混合型-偏股,股票型"
+        type: string
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -U akshare
+      - uses: actions/cache/restore@v4
+        with:
+          path: nav_cache
+          key: navcache-${{ github.run_id }}
+          restore-keys: navcache-
+      - name: Run backtest
+        env:
+          MAX_FUNDS: ${{ inputs.max_funds }}
+          FUND_TYPES: ${{ inputs.fund_types }}
+        run: python backtest_4433.py
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: nav_cache
+          key: navcache-${{ github.run_id }}
+      - name: Commit report
+        run: |
+          git config user.name "close-bot"
+          git config user.email "close-bot@users.noreply.github.com"
+          for f in backtest_4433.md backtest_4433.json; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          git diff --cached --quiet && exit 0
+          git commit -m "backtest 4433 $(date -u +%F)"
+          for i in 1 2 3; do
+            git pull --rebase -X theirs && git push && exit 0
+            sleep 5
+          done
+          exit 1
