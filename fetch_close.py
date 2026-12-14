@@ -152,6 +152,11 @@ if os.environ.get("MODE") == "funds":
         base = json.load(open("close_data.json", encoding="utf-8"))
     except Exception:
         base = {"date": today.isoformat(), "source": "AkShare"}
+    if os.environ.get("EVENT") == "schedule" and base.get("funds"):
+        have = {f[0]: f[4] for f in base["funds"]}
+        if set(have) == set(read_codes()) and all(d == today.isoformat() for d in have.values()):
+            print("今天的基金净值已经更新过，本次跳过。")
+            sys.exit(0)
     funds = fetch_funds()
     if not funds or (not any(f[4] == today.isoformat() for f in funds) and not os.environ.get("FORCE")):
         print("基金当天净值还没公布或没取到，本次不更新。")
