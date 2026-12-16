@@ -3,10 +3,34 @@
 再到「A股收盘复盘」页面点“导入今日数据”。
 用法: pip install -U akshare && python fetch_close.py"""
 import json, time, datetime, os, sys, urllib.request, urllib.parse
+from zoneinfo import ZoneInfo
 import akshare as ak
 
 print("AkShare 版本:", ak.__version__)
-today = datetime.date.today()
+def expected_cn_date(now=None):
+    """北京时间 15:30 以后算当天收盘，之前算上一个工作日；用它代替运行机器（UTC）的日期。"""
+    bj = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(ZoneInfo("Asia/Shanghai"))
+    d = bj.date()
+    if bj.time() < datetime.time(15, 30):
+        d -= datetime.timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= datetime.timedelta(days=1)
+    return d
+
+def quiet_delay(now=None):
+    """安静时段（多伦多 22:00-07:00）：让 ntfy 在早上 07:00 再送达，返回 Unix 时间戳；非安静时段返回 None。"""
+    tz = ZoneInfo(os.environ.get("QUIET_TZ") or "America/Toronto")
+    n = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(tz)
+    if 7 <= n.hour < 22:
+        return None
+    target = n.replace(hour=7, minute=0, second=0, microsecond=0)
+    if n.hour >= 22:
+        target += datetime.timedelta(days=1)
+    return int(target.timestamp())
+
+today = expected_cn_date()   # 最近一个已收盘的A股工作日（北京时间）
+_n = datetime.datetime.now(datetime.timezone.utc)
+print(f"运行时间 UTC {_n:%Y-%m-%d %H:%M}｜多伦多 {_n.astimezone(ZoneInfo('America/Toronto')):%Y-%m-%d %H:%M}｜应取的最近已收盘交易日 {today}")
 ymd = today.strftime("%Y%m%d")
 out = {"date": today.isoformat(), "source": "AkShare"}
 miss = []
@@ -138,13 +162,15 @@ def notify_ntfy(o, title=None, text=None):
            "tags": ["chart_with_upwards_trend"]}
     if os.environ.get("PAGES_URL"):
         msg["click"] = os.environ["PAGES_URL"]
-    req = urllib.request.Request("https://ntfy.sh", json.dumps(msg).encode("utf-8"),
-                                 {"Content-Type": "application/json"})
-    try:
-        urllib.request.urlopen(req, timeout=20)
-        print("已推送到 ntfy")
-    except Exception as e:
-        print("[警告] ntfy 推送失败:", e)
+    dl = quiet_delay()
+    for attempt in ([dict(msg, delay=str(dl))] if dl else []) + [msg]:
+        try:
+            urllib.request.urlopen(urllib.request.Request("https://ntfy.sh", json.dumps(attempt).encode("utf-8"),
+                                   {"Content-Type": "application/json"}), timeout=20)
+            print("已推送到 ntfy" + ("（安静时段，已设为多伦多早上 7:00 送达）" if "delay" in attempt else ""))
+            return
+        except Exception as e:
+            print("[警告] ntfy 推送失败:", e)
 
 # 晚间模式（MODE=funds）：只更新基金净值，合并进已有数据，只推送基金这一行
 if os.environ.get("MODE") == "funds":

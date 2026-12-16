@@ -1,13 +1,38 @@
 #!/usr/bin/env python3
 """美股收盘数据（yfinance 为主，指数用 AkShare 新浪数据做备用）。生成 us_data.json。
 建议美股收盘后（北京时间早上 6:30 以后）运行。仅作信息参考，不构成投资建议。"""
-import json, os, sys, time, datetime, urllib.request, urllib.parse
+import json, os, sys, time, datetime, urllib.request, urllib.parse, urllib.error
+from zoneinfo import ZoneInfo
 
 INDEXES = [("标普500", "^GSPC"), ("纳斯达克", "^IXIC"), ("道琼斯", "^DJI"), ("VIX", "^VIX")]
 SINA = {"^GSPC": ".INX", "^IXIC": ".IXIC", "^DJI": ".DJI"}
 SECTORS = [("科技", "XLK"), ("金融", "XLF"), ("能源", "XLE"), ("医疗", "XLV"), ("可选消费", "XLY"),
            ("必需消费", "XLP"), ("工业", "XLI"), ("材料", "XLB"), ("公用事业", "XLU"),
            ("房地产", "XLRE"), ("通信服务", "XLC")]
+
+def expected_us_date(now=None):
+    """应该取到的“最近一个已收盘的美股交易日”（工作日，美东 16:30 以后算当天收盘）。休市日会比它更早，视为没有新数据。"""
+    ny = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    d = ny.date()
+    if ny.time() < datetime.time(16, 30):
+        d -= datetime.timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= datetime.timedelta(days=1)
+    return d
+
+def quiet_delay(now=None):
+    """安静时段（多伦多 22:00-07:00）：让 ntfy 在早上 07:00 再送达，返回 Unix 时间戳；非安静时段返回 None。"""
+    tz = ZoneInfo(os.environ.get("QUIET_TZ") or "America/Toronto")
+    n = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(tz)
+    if 7 <= n.hour < 22:
+        return None
+    target = n.replace(hour=7, minute=0, second=0, microsecond=0)
+    if n.hour >= 22:
+        target += datetime.timedelta(days=1)
+    return int(target.timestamp())
+
+_n = datetime.datetime.now(datetime.timezone.utc)
+print(f"运行时间 UTC {_n:%Y-%m-%d %H:%M}｜多伦多 {_n.astimezone(ZoneInfo('America/Toronto')):%Y-%m-%d %H:%M}｜应取的最近已收盘交易日 {expected_us_date()}")
 
 def read_watch():
     try:
@@ -112,9 +137,9 @@ def build_summary(o):
 
 out["summary"] = build_summary(out)
 
-today_utc = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
-if os.environ.get("GITHUB_ACTIONS") and not os.environ.get("FORCE") and out["date"] != today_utc:
-    print(f"最新数据日期 {out['date']}，不是今天的美股交易日（周末或休市），本次不更新。")
+expected = expected_us_date().isoformat()
+if os.environ.get("GITHUB_ACTIONS") and not os.environ.get("FORCE") and out["date"] != expected:
+    print(f"最新数据日期 {out['date']}，应为 {expected}（休市、数据还没出，或雅虎暂时没更新），本次不更新。")
     sys.exit(0)
 
 if os.environ.get("EVENT") == "schedule":
@@ -155,9 +180,12 @@ else:
     msg = {"topic": topic, "title": title, "message": out.get("ai") or out["summary"], "tags": ["flag-us"]}
     if url:
         msg["click"] = url
-    try:
-        urllib.request.urlopen(urllib.request.Request("https://ntfy.sh", json.dumps(msg).encode("utf-8"),
-                               {"Content-Type": "application/json"}), timeout=20)
-        print("已推送到 ntfy")
-    except Exception as e:
-        print("[警告] ntfy 推送失败:", e)
+    dl = quiet_delay()
+    for attempt in ([dict(msg, delay=str(dl))] if dl else []) + [msg]:
+        try:
+            urllib.request.urlopen(urllib.request.Request("https://ntfy.sh", json.dumps(attempt).encode("utf-8"),
+                                   {"Content-Type": "application/json"}), timeout=20)
+            print("已推送到 ntfy" + ("（安静时段，已设为多伦多早上 7:00 送达）" if "delay" in attempt else ""))
+            break
+        except Exception as e:
+            print("[警告] ntfy 推送失败:", e)
