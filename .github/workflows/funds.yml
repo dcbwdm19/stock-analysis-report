@@ -1,0 +1,54 @@
+name: funds-close
+on:
+  schedule:
+    # 场外基金净值 + 4433筛选（UTC 13:37 / 14:07 = 多伦多冬令时 08:37 / 09:07，北京时间 21:37 / 22:07）
+    # 第二次是补跑，当天已更新则自动跳过
+    - cron: "37 13 * * 1-5"
+    - cron: "7 14 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "非交易日也强制生成数据（测试用）"
+        type: boolean
+        default: false
+      auto:
+        description: "自动模式（外部定时服务触发用：当天已更新则跳过）"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -U akshare
+      - name: Fetch fund NAV
+        env:
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          FORCE: ${{ inputs.force && '1' || '' }}
+          EVENT: ${{ inputs.auto && 'schedule' || github.event_name }}
+          MODE: funds
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: python fetch_close.py
+      - name: Fund screen (4433)
+        continue-on-error: true
+        run: python fund_screen.py
+      - name: Commit data
+        run: |
+          git config user.name "close-bot"
+          git config user.email "close-bot@users.noreply.github.com"
+          for f in close_data.json fund_screen.json; do
+            if [ -f "$f" ]; then git add "$f"; fi
+          done
+          git diff --cached --quiet && exit 0
+          git commit -m "funds data $(date -u +%F)"
+          for i in 1 2 3; do
+            git pull --rebase -X theirs && git push && exit 0
+            sleep 5
+          done
+          exit 1

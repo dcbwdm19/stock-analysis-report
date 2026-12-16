@@ -1,0 +1,51 @@
+name: cn-close
+on:
+  schedule:
+    # A股收盘数据（UTC 11:47 / 12:17 / 12:53 = 多伦多冬令时 06:47 / 07:17 / 07:53，北京时间 19:47 / 20:17 / 20:53）
+    # 后两次是补跑，当天已生成则自动跳过
+    - cron: "47 11 * * 1-5"
+    - cron: "17 12 * * 1-5"
+    - cron: "53 12 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "非交易日也强制生成数据（测试用）"
+        type: boolean
+        default: false
+      auto:
+        description: "自动模式（外部定时服务触发用：当天已生成则跳过）"
+        type: boolean
+        default: false
+permissions:
+  contents: write
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -U akshare
+      - name: Fetch A-share data
+        env:
+          SERVERCHAN_KEY: ${{ secrets.SERVERCHAN_KEY }}
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          AI_MODEL: ${{ vars.AI_MODEL }}
+          FORCE: ${{ inputs.force && '1' || '' }}
+          EVENT: ${{ inputs.auto && 'schedule' || github.event_name }}
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+        run: python fetch_close.py
+      - name: Commit data
+        run: |
+          git config user.name "close-bot"
+          git config user.email "close-bot@users.noreply.github.com"
+          if [ -f close_data.json ]; then git add close_data.json; fi
+          git diff --cached --quiet && exit 0
+          git commit -m "cn data $(date -u +%F)"
+          for i in 1 2 3; do
+            git pull --rebase -X theirs && git push && exit 0
+            sleep 5
+          done
+          exit 1
