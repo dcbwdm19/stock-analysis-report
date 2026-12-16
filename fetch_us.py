@@ -10,9 +10,15 @@ SECTORS = [("科技", "XLK"), ("金融", "XLF"), ("能源", "XLE"), ("医疗", "
            ("必需消费", "XLP"), ("工业", "XLI"), ("材料", "XLB"), ("公用事业", "XLU"),
            ("房地产", "XLRE"), ("通信服务", "XLC")]
 
+def utcnow():
+    ov = os.environ.get("NOW_OVERRIDE")   # 仅测试用
+    if ov:
+        return datetime.datetime.fromisoformat(ov).replace(tzinfo=datetime.timezone.utc)
+    return datetime.datetime.now(datetime.timezone.utc)
+
 def expected_us_date(now=None):
     """应该取到的“最近一个已收盘的美股交易日”（工作日，美东 16:30 以后算当天收盘）。休市日会比它更早，视为没有新数据。"""
-    ny = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(ZoneInfo("America/New_York"))
+    ny = (now or utcnow()).astimezone(ZoneInfo("America/New_York"))
     d = ny.date()
     if ny.time() < datetime.time(16, 30):
         d -= datetime.timedelta(days=1)
@@ -23,7 +29,7 @@ def expected_us_date(now=None):
 def quiet_delay(now=None):
     """安静时段（多伦多 22:00-07:00）：让 ntfy 在早上 07:00 再送达，返回 Unix 时间戳；非安静时段返回 None。"""
     tz = ZoneInfo(os.environ.get("QUIET_TZ") or "America/Toronto")
-    n = (now or datetime.datetime.now(datetime.timezone.utc)).astimezone(tz)
+    n = (now or utcnow()).astimezone(tz)
     if 7 <= n.hour < 22:
         return None
     target = n.replace(hour=7, minute=0, second=0, microsecond=0)
@@ -31,7 +37,7 @@ def quiet_delay(now=None):
         target += datetime.timedelta(days=1)
     return int(target.timestamp())
 
-_n = datetime.datetime.now(datetime.timezone.utc)
+_n = utcnow()
 print(f"运行时间 UTC {_n:%Y-%m-%d %H:%M}｜多伦多 {_n.astimezone(ZoneInfo('America/Toronto')):%Y-%m-%d %H:%M}｜应取的最近已收盘交易日 {expected_us_date()}")
 
 def read_watch():
@@ -63,22 +69,33 @@ def download(tickers):
     print("[警告] yfinance 下载失败:", str(err)[:120])
     return None
 
-def last2(df, t):
-    """返回 (日期, 最新收盘, 前一日收盘)"""
+def completed(s, now=None):
+    """去掉美东“今天”还没收盘时的那根日线（盘中数据会被雅虎当成当天的日线返回）。"""
+    ny = (now or utcnow()).astimezone(ZoneInfo("America/New_York"))
+    if ny.time() < datetime.time(16, 30):
+        s = s[[d != ny.date() for d in s.index.date]]
+    return s
+
+def last2(df, t, exp):
+    """只接受日期正好等于 exp（应取的最近已收盘交易日）的数据，返回 (日期, 收盘, 前一日收盘)；
+    数据源里还没有这一天，就当作没有，绝不拿更早的日子顶替。"""
     try:
-        s = df[t]["Close"].dropna()
+        s = completed(df[t]["Close"].dropna())
     except Exception:
         return None
-    if len(s) < 2:
+    s = s[[d <= exp for d in s.index.date]]
+    if len(s) < 2 or s.index[-1].date() != exp:
         return None
-    return s.index[-1].date(), float(s.iloc[-1]), float(s.iloc[-2])
+    return exp, float(s.iloc[-1]), float(s.iloc[-2])
 
-def sina_last2(t):
+def sina_last2(t, exp):
     try:
         import akshare as ak
         d = ak.index_us_daily_sina(symbol=SINA[t]).tail(2)
-        return (datetime.date.fromisoformat(str(d["date"].iloc[-1])[:10]),
-                float(d["close"].iloc[-1]), float(d["close"].iloc[-2]))
+        day = datetime.date.fromisoformat(str(d["date"].iloc[-1])[:10])
+        if day != exp:
+            return None
+        return day, float(d["close"].iloc[-1]), float(d["close"].iloc[-2])
     except Exception as e:
         print(f"[警告] {t} 新浪备用也失败: {str(e)[:100]}")
         return None
@@ -89,30 +106,43 @@ df = download(tickers)
 out = {"source": "yfinance"}
 pc = lambda r: round((r[1] / r[2] - 1) * 100, 2)
 
-idx, dates = [], []
+exp = expected_us_date()
+if os.environ.get("FORCE") and df is not None:   # 手动强制运行：用标普500里最新的已收盘日期
+    try:
+        exp = completed(df["^GSPC"]["Close"].dropna()).index[-1].date()
+    except Exception:
+        pass
+print(f"本次要取的收盘日期：{exp}")
+
+idx = []
 for name, t in INDEXES:
-    r = last2(df, t) if df is not None else None
+    r = last2(df, t, exp) if df is not None else None
     if r is None and t in SINA:
-        r = sina_last2(t)
+        r = sina_last2(t, exp)
         if r:
             out["source"] = "yfinance + 新浪(部分)"
     if r:
-        idx.append([name, round(r[1], 2), pc(r)]); dates.append(r[0])
-if not idx:
-    print("[错误] 所有指数都没取到，本次失败。")
-    sys.exit(1)
-out["date"] = max(dates).isoformat()
+        idx.append([name, round(r[1], 2), pc(r)])
+    else:
+        print(f"[提示] {name}（{t}）还没有 {exp} 的收盘数据")
+if not any(r[0] == "标普500" for r in idx):
+    if df is None:
+        print("[错误] 雅虎和新浪都没取到数据，本次失败。")
+        sys.exit(1)
+    print(f"[提示] 标普500 {exp} 的收盘数据还没出现在数据源里（休市日，或数据源还没更新），本次不更新。")
+    sys.exit(0)
+out["date"] = exp.isoformat()
 out["idx"] = idx
 
 sec = []
 for name, t in SECTORS:
-    r = last2(df, t) if df is not None else None
+    r = last2(df, t, exp) if df is not None else None
     if r:
         sec.append([name, pc(r)])
 out["sec"] = sorted(sec, key=lambda x: -x[1])
 out["watch"] = []
 for code, label in watch:
-    r = last2(df, code) if df is not None else None
+    r = last2(df, code, exp) if df is not None else None
     if r:
         out["watch"].append([code, label, round(r[1], 2), pc(r)])
     else:
@@ -136,11 +166,6 @@ def build_summary(o):
     return "\n".join(L)
 
 out["summary"] = build_summary(out)
-
-expected = expected_us_date().isoformat()
-if os.environ.get("GITHUB_ACTIONS") and not os.environ.get("FORCE") and out["date"] != expected:
-    print(f"最新数据日期 {out['date']}，应为 {expected}（休市、数据还没出，或雅虎暂时没更新），本次不更新。")
-    sys.exit(0)
 
 if os.environ.get("EVENT") == "schedule":
     try:
