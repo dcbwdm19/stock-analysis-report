@@ -10,6 +10,10 @@ on:
         description: "休市日也强制生成数据（测试用）"
         type: boolean
         default: false
+      auto:
+        description: "自动模式（外部定时服务触发用：当天已生成则跳过）"
+        type: boolean
+        default: false  
 permissions:
   contents: write
 jobs:
