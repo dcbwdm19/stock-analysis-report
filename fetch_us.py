@@ -4,7 +4,7 @@
 import json, os, sys, time, datetime, urllib.request, urllib.parse, urllib.error
 from zoneinfo import ZoneInfo
 
-INDEXES = [("标普500", "^GSPC"), ("纳斯达克", "^IXIC"), ("道琼斯", "^DJI"), ("VIX", "^VIX")]
+CORE = [("标普500", "^GSPC"), ("纳斯达克", "^IXIC"), ("道琼斯", "^DJI")]
 SINA = {"^GSPC": ".INX", "^IXIC": ".IXIC", "^DJI": ".DJI"}
 SECTORS = [("科技", "XLK"), ("金融", "XLF"), ("能源", "XLE"), ("医疗", "XLV"), ("可选消费", "XLY"),
            ("必需消费", "XLP"), ("工业", "XLI"), ("材料", "XLB"), ("公用事业", "XLU"),
@@ -39,6 +39,23 @@ def quiet_delay(now=None):
 
 _n = utcnow()
 print(f"运行时间 UTC {_n:%Y-%m-%d %H:%M}｜多伦多 {_n.astimezone(ZoneInfo('America/Toronto')):%Y-%m-%d %H:%M}｜应取的最近已收盘交易日 {expected_us_date()}")
+
+def read_extra_indexes():
+    try:
+        lines = open("us_indexes.txt", encoding="utf-8").read().splitlines()
+    except FileNotFoundError:
+        return []
+    core = {c for _, c in CORE} | {"^VIX"}
+    rows, seen = [], set()
+    for l in lines:
+        code, _, label = l.partition("#")
+        code = code.strip().upper()
+        if code and code not in core and code not in seen:
+            seen.add(code)
+            rows.append((label.strip() or code, code))
+    return rows
+
+INDEXES = CORE + read_extra_indexes() + [("VIX", "^VIX")]   # VIX 放在最后
 
 def read_watch():
     try:
@@ -150,10 +167,18 @@ for code, label in watch:
 
 def build_summary(o):
     L = []
-    main = "、".join(f"{n}{c:+.2f}%" for n, _, c in o["idx"] if n != "VIX")
+    plain = [r for r in o["idx"] if r[0] != "VIX"]
     vix = next((r for r in o["idx"] if r[0] == "VIX"), None)
+    core, rest = plain[:3], plain[3:]
+    main = "、".join(f"{n}{c:+.2f}%" for n, _, c in core)
     if main:
-        L.append(f"【指数】{main}" + (f"；VIX {vix[1]}（{vix[2]:+.2f}%）" if vix else "") + "。")
+        t = f"【指数】{main}"
+        if len(rest) >= 2:
+            best, worst = max(rest, key=lambda r: r[2]), min(rest, key=lambda r: r[2])
+            t += f"；其他指数中{best[0]}最强（{best[2]:+.2f}%），{worst[0]}最弱（{worst[2]:+.2f}%）"
+        elif rest:
+            t += "；" + "、".join(f"{n}{c:+.2f}%" for n, _, c in rest)
+        L.append(t + (f"；VIX {vix[1]}（{vix[2]:+.2f}%）" if vix else "") + "。")
     if len(o["sec"]) >= 5:
         f = lambda rows: "、".join(f"{n}{c:+.2f}%" for n, c in rows)
         L.append(f"【板块】领涨：{f(o['sec'][:3])}；领跌：{f(o['sec'][-2:][::-1])}。")
