@@ -1,8 +1,8 @@
 {
   "date": "2026-12-24",
   "rule": "近1/2/3年前1/4，近3/6月前1/3（数据源无近5年）",
-  "evaluated": 6746,
-  "passed_total": 328,
+  "evaluated": 6745,
+  "passed_total": 327,
   "passed": [
     {
       "code": "016027",
